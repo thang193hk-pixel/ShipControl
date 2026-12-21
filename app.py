@@ -1207,9 +1207,16 @@ div[data-testid="stPopoverBody"] .profile-card .pc-label { color: rgba(255,255,2
 .sc-about-card p { margin: 0; color: __PLACEHOLDER__; font-size: 0.95rem; }
 
 .sc-about-hero.sc-about-hero-left { text-align: left; margin: 0; padding: 30px 28px; max-width: none; }
+.sc-intro { padding: 8px 0 4px 0; }
+.sc-intro h1 { font-size: 1.85rem !important; font-weight: 800 !important; line-height: 1.25 !important; margin: 0 0 12px 0 !important; padding: 0 !important; }
+.sc-intro > p { font-size: 1.05rem; line-height: 1.6; margin: 0 0 18px 0; max-width: 34em; }
+.sc-intro ul { list-style: none !important; padding: 0 !important; margin: 0 0 22px 0 !important; }
+.sc-intro li { margin: 0 !important; padding: 10px 0; border-top: 1px solid rgba(127,127,127,0.25); line-height: 1.55; font-size: 0.95rem; }
+.sc-intro li:last-child { border-bottom: 1px solid rgba(127,127,127,0.25); }
+.sc-intro li b { font-size: 1rem; }
 .sc-about-hero.sc-about-hero-left h1 { font-size: 1.9rem !important; }
 .sc-about-hero.sc-about-hero-left p { margin: 0; }
-.sc-about-video-title { text-align: center; margin: 6px 0 10px 0; }
+.sc-about-video-title { text-align: left; margin: 6px 0 10px 0; }
 .sc-about-video-title h3 { font-size: 1.4rem !important; font-weight: 800 !important; margin: 0 0 4px 0 !important; color: __INPUT_TEXT__ !important; }
 .sc-about-video-title p { margin: 0; color: __PLACEHOLDER__; }
 .st-key-sc_about_video {
@@ -8267,10 +8274,62 @@ _PLAIN_RX = _re.compile(r"(?:^|(?<=>)|(?<=\n)|(?<=\*\*)|(?<=# )|(?<=- )|(?<=\| )
                         + _EMO + r"(?:[️‍\U0001F3FB-\U0001F3FF]|" + _EMO + r")*[ \t]+(?=\S)")
 
 
+# Viết Hoa Mọi Chữ trong tiếng Việt trông như máy dịch → đổi thành kiểu câu bình thường
+# ("Cập Nhật Tiến Độ" → "Cập nhật tiến độ"). Giữ nguyên tên riêng / thuật ngữ dưới đây.
+_KEEP_CAPS = {"Emerald", "Ship", "Google", "Photos", "PowerPoint", "Excel", "YouTube", "Zalo", "Gmail",
+              "Team", "Leader", "Manager", "Foreman", "Worker", "Admin", "Pending", "Block", "Deck", "Frame",
+              "Area", "Task", "Remark", "Việt", "Nam", "Secrets", "Supabase", "Streamlit", "GitHub",
+              "Android", "iPhone", "Chrome", "Safari", "QR", "QC", "Workshop"}
+_VI_MARKS = set("ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ")
+_WORD_RX = _re.compile(r"[^\W\d_]+")
+_INLINE_EMO_RX = _re.compile(r"(?<=\S)\s+[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2B55][\uFE0F\u200D]*(?=\s)")
+
+
+def _sentence_case_vi(txt):
+    if not txt or len(txt) > 90 or "\n" in txt or not (set(txt.lower()) & _VI_MARKS):
+        return txt
+    words = [m for m in _WORD_RX.finditer(txt)]
+    cand = [m for m in words if m.group(0) not in _KEEP_CAPS and not (len(m.group(0)) > 1 and m.group(0).isupper())]
+    if len(cand) < 2 or not all(m.group(0)[0].isupper() for m in cand):
+        return txt
+    out, last = [], 0
+    first_done = False
+    for m in words:
+        w = m.group(0)
+        out.append(txt[last:m.start()])
+        if not first_done:
+            out.append(w); first_done = True
+        elif w in _KEEP_CAPS or (len(w) > 1 and w.isupper()):
+            out.append(w)
+        else:
+            out.append(w[:1].lower() + w[1:])
+        last = m.end()
+    out.append(txt[last:])
+    return "".join(out)
+
+
+def _sentence_case_any(text):
+    """Áp dụng cho nhãn thường, tiêu đề markdown (#, **) và tiêu đề trang (big-table-title)."""
+    if "<" in text:
+        return _re.sub(r"(<div class='(?:big-table-title|main-title)'>(?:<span[^>]*>[^<]*</span>)?)([^<]+)(</div>)",
+                       lambda m: m.group(1) + _sentence_case_vi(m.group(2)) + m.group(3), text)
+    m = _re.match(r"^(\s*(?:#{1,6}\s+)?(?:\*\*)?)(.*?)((?:\*\*)?\s*)$", text, _re.S)
+    if not m:
+        return text
+    return m.group(1) + _sentence_case_vi(m.group(2)) + m.group(3)
+
+
 def _plain(text):
     if not PLAIN_UI or not isinstance(text, str) or not text or text.lstrip().startswith(("<style", "<script")):
         return text
     out = _PLAIN_RX.sub("", text)
+    if "<" not in out:
+        out = _INLINE_EMO_RX.sub("", out)        # "Vào 📋 Giao việc" → "Vào Giao việc"
+    try:
+        if ui_lang() == "vi":
+            out = _sentence_case_any(out)
+    except Exception:
+        pass
     core = out.strip()
     # NÚT IN HOA → Viết hoa chữ đầu (giữ nguyên mã như WOS_07, T-170)
     if (len(core) > 5 and " " in core and not any(ch.islower() for ch in core)
@@ -8294,7 +8353,7 @@ def _html_icons(t):
 
 def _ui_text(x):
     t = tr(x)
-    if ICON_UI:
+    if ICON_UI and ICON_TITLES:
         t = _html_icons(t)
     return _plain(t)
 
@@ -8302,6 +8361,7 @@ def _ui_text(x):
 # 🔣 BIỂU TƯỢNG GỌN: thay emoji màu ở đầu nhãn bằng biểu tượng nét mảnh (Material Symbols),
 #    cùng một kiểu cho toàn app. Muốn đổi biểu tượng nào thì sửa bảng dưới đây.
 ICON_UI = True
+ICON_TITLES = False          # tiêu đề trang / mục: chỉ chữ, không biểu tượng
 _ICON_MAP = {
     "🧰": "dashboard", "📋": "assignment", "➕": "add", "➖": "remove", "🗑": "delete", "💾": "save",
     "📊": "bar_chart", "👑": "workspace_premium", "👥": "group", "⚠": "warning", "🔑": "key",
@@ -8347,7 +8407,7 @@ def _apply_icon(name, raw, args, kwargs):
     elif name in _ALERT_ICON:
         if not kwargs.get("icon"):
             kwargs["icon"] = f":material/{ic or _ALERT_ICON[name]}:"
-    elif name in ("markdown", "subheader", "header", "title") and ic:
+    elif ICON_TITLES and name in ("markdown", "subheader", "header", "title") and ic:
         txt = args[0] if args else kwargs.get("body")
         if isinstance(txt, str):
             if txt.lstrip().startswith("<div class='big-table-title'>") or txt.lstrip().startswith("<div class='main-title'>"):
@@ -9633,8 +9693,17 @@ LEADER_ROLES = ["Team Leader", "Foreman"]
 #    Mỗi lần cập nhật app: tăng APP_VERSION và thêm 1 mục MỚI LÊN ĐẦU danh sách CHANGELOG.
 #    Ai mở app (máy tính, điện thoại, icon đã cài) sẽ thấy thông báo "vừa cập nhật" 1 lần.
 # ==========================================
-APP_VERSION = "3.1"
+APP_VERSION = "3.2"
 CHANGELOG = [
+    {"v": "3.2", "date": "21/12/2026",
+     "vi": ["Chữ trên menu, nút và tiêu đề viết thường như câu bình thường (không Viết Hoa Từng Chữ)",
+            "Tiêu đề trang chỉ còn chữ; bỏ biểu tượng cảm xúc lẫn trong câu",
+            "Trang đầu gọn hơn: giới thiệu, danh sách tính năng và nút đăng nhập nằm cùng một cột",
+            "Bảng không còn cột số thứ tự 0, 1, 2…"],
+     "en": ["Menus, buttons and titles use normal sentence case",
+            "Page titles are text only; no emoji inside sentences",
+            "Simpler start page: intro, feature list and sign-in buttons in one column",
+            "Tables no longer show the 0, 1, 2… row numbers"]},
     {"v": "3.1", "date": "22/11/2026",
      "vi": ["Lỗi hiện trường: chọn Dự án (thêm dự án mới bằng nút ➕), lọc danh sách lỗi theo dự án",
             "Thêm Block mới ngay trong form ghi lỗi"],
@@ -10110,7 +10179,7 @@ def render_weekly_photo_report(user_data, current_role):
     if finish:
         info += f" · 🎯 {tr('Kết thúc dự kiến')}: {finish:%d/%m/%Y}"
     info += f" · 📈 {tr('Tiến độ')}: {_prog(task[6])}%"
-    info += f" · ✅ {tr('Đã hoàn thành')}" if done else f" · 📍 {tr('Tuần hiện tại')}: {cur_week}"
+    info += f" · {tr('Đã hoàn thành')}" if done else f" · {tr('Tuần hiện tại')}: {cur_week}"
     st.caption(info)
 
     names = {u[0]: (u[2] or u[1]) for u in cursor.execute("SELECT id, username, fullname FROM users").fetchall()}
@@ -10234,17 +10303,17 @@ def render_weekly_photo_report(user_data, current_role):
     items = photos_by_week.get(w, [])
     badge = ""
     if done and w == last_week:
-        badge = f"<span class='sc-slide-badge sc-done'>✅ {html.escape(tr('Đã hoàn thành'))}</span>"
+        badge = f"<span class='sc-slide-badge sc-done'>{html.escape(tr('Đã hoàn thành'))}</span>"
     elif not done and w == cur_week:
-        badge = f"<span class='sc-slide-badge'>📍 {html.escape(tr('Tuần hiện tại'))}</span>"
+        badge = f"<span class='sc-slide-badge'>{html.escape(tr('Tuần hiện tại'))}</span>"
     _ncol = 0 if not items else (1 if len(items) == 1 else 2 if len(items) in (2, 4) else 3)
     with st.container(key=f"sc_slide_n{_ncol}_{sel}"):
         _DG._sc_orig_markdown(st._main, f"""
 <div class='sc-slide-head'>
-  <div><div class='sc-slide-kicker'>Emerald Ship · {html.escape(str(task[1]))}</div>
+  <div><div class='sc-slide-kicker'>{html.escape(str(task[1]))}</div>
        <div class='sc-slide-title'>{html.escape(tr('Tuần'))} {w}</div>
        <div class='sc-slide-dates'>{d1:%d/%m/%Y} – {d2:%d/%m/%Y}</div></div>
-  <div class='sc-slide-right'>{badge}<span class='sc-slide-badge sc-count'>📷 {len(items)}</span></div>
+  <div class='sc-slide-right'>{badge}<span class='sc-slide-badge sc-count'>{len(items)} {html.escape(tr('ảnh'))}</span></div>
 </div>""", unsafe_allow_html=True)
         if not items:
             _DG._sc_orig_markdown(st._main, f"<div class='sc-slide-empty'>{html.escape(tr('Chưa có ảnh nào cho tuần này.'))}</div>",
@@ -10264,7 +10333,7 @@ def render_weekly_photo_report(user_data, current_role):
                             conn.commit()
                             st.toast("🗑️")
                             st.rerun()
-        _DG._sc_orig_markdown(st._main, f"<div class='sc-slide-foot'><span>Emerald Ship · {html.escape(str(task[1]))} — {html.escape(str(task[2]))}</span>"
+        _DG._sc_orig_markdown(st._main, f"<div class='sc-slide-foot'><span>{html.escape(str(task[1]))} — {html.escape(str(task[2]))}</span>"
                                         f"<span>{n_idx + 1} / {len(weeks)}</span></div>", unsafe_allow_html=True)
 
     # 📊 Xuất PowerPoint (.pptx): bìa + mỗi tuần 1 slide + tổng kết
@@ -11185,8 +11254,8 @@ def render_defects(user_data, role):
         params).fetchall()]
     proj_f = None
     if _used_proj:
-        proj_f = st.selectbox("Dự án", [None] + _used_proj, key="df_proj_filter",
-                              format_func=lambda x: tr("Tất cả dự án") if x is None else x)
+        proj_f = st.selectbox("Dự án", [""] + _used_proj, key="df_proj_filter",
+                              format_func=lambda x: tr("Tất cả dự án") if x == "" else x) or None
 
     sql = f"""SELECT d.id, d.description, d.block, d.area, d.deck, d.frame, d.severity, d.status, d.reported_by,
                      d.reported_at, d.assigned_to, d.due_date, d.workshop, d.team_leader, d.updated_at, d.project
@@ -12141,7 +12210,14 @@ html body div[data-testid="stAlert"] { border-radius: 6px !important; box-shadow
 /* Báo cáo theo tuần: đầu slide màu vỏ tàu, tuần hiện tại đánh dấu vàng */
 html body [class*="st-key-sc_slide_"] { box-shadow: none !important; border: 1px solid __rule !important; border-radius: 10px !important; }
 html body [class*="st-key-sc_slide_"] .sc-slide-head { background: __hull !important; }
-html body [class*="st-key-sc_slide_"] .sc-slide-kicker { letter-spacing: 0.04em !important; font-weight: 600 !important; }
+html body [class*="st-key-sc_slide_"] .sc-slide-kicker { letter-spacing: 0 !important; font-weight: 600 !important;
+    text-transform: none !important; color: rgba(255,255,255,0.72) !important; font-size: 0.85rem !important; }
+/* Nút chọn dạng viên (Tuần 1, Tuần 2… / Chưa xong, Đang mở…): đang chọn = viền xanh vỏ tàu */
+html body .stApp [data-testid="stButtonGroup"] button[data-variant="pills"] { box-shadow: none !important; }
+html body .stApp [data-testid="stButtonGroup"] button[data-variant="pills"][aria-checked="true"] {
+    background: __hull !important; border-color: __hull !important; }
+html body .stApp [data-testid="stButtonGroup"] button[data-variant="pills"][aria-checked="true"] * {
+    color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; }
 
 /* Trang đầu */
 html body .sc-about-hero, html body .sc-about-card { box-shadow: none !important; border: 1px solid __rule !important; border-radius: 10px !important; }
@@ -12328,7 +12404,7 @@ if not st.session_state["logged_in"]:
         st.session_state["auth_tab"] = tab
 
     with _nav_slot:
-        st.button("About us", key="btn_land_about",
+        st.button("Giới thiệu" if ui_lang() == "vi" else "About us", key="btn_land_about",
                   type="primary" if st.session_state["landing_view"] == "about" else "secondary",
                   on_click=lambda: st.session_state.update({"landing_view": "about"}))
         st.button("Đăng nhập / Đăng ký", key="btn_land_auth",
@@ -12346,17 +12422,29 @@ if not st.session_state["logged_in"]:
             _about_video = "https://www.youtube.com/watch?v=pitqMZO9TbA"
 
         # Phần đầu trang: chữ giới thiệu (trái) + VIDEO (phải) → thấy video ngay, không cần cuộn
-        _h1, _h2 = st.columns([1, 1.15], gap="large", vertical_alignment="center")
+        _h1, _h2 = st.columns([1, 1.15], gap="large", vertical_alignment="top")
         with _h1:
             st.markdown("""
-<div class='sc-about-hero sc-about-hero-left'>
-  <div class='sc-about-kicker'><span class='sc-ico' aria-hidden='true'>directions_boat</span>Emerald Ship</div>
+<div class='sc-intro'>
   <h1>Phần mềm quản lý công việc cho xưởng đóng tàu</h1>
   <p>Emerald Ship giúp đội ngũ xưởng tàu giao việc, theo dõi tiến độ và báo cáo hình ảnh theo tuần ở cùng một nơi — trên máy tính lẫn điện thoại.</p>
+  <ul>
+    <li><b>📋 Quản lý công việc</b><br>Tạo công việc theo Block, Deck, Frame và theo dõi tiến độ từng phần trăm.</li>
+    <li><b>👥 Team & phân quyền</b><br>Admin, WOS Manager, Foreman, Team Leader và Worker — mỗi người thấy đúng phần việc của mình.</li>
+    <li><b>🌐 15 ngôn ngữ & giọng nói</b><br>Tiếng Việt, English, 中文, 日本語, 한국어, ไทย, Indonesia, Español, Français, Deutsch, Русский… — và nói thay vì gõ trên điện thoại.</li>
+  </ul>
 </div>
 """, unsafe_allow_html=True)
+            _a2, _a3 = st.columns(2)
+            with _a2:
+                st.button("🔑 Đăng Nhập", key="btn_about_login", type="primary", use_container_width=True,
+                          on_click=_open_auth, args=("login",))
+            with _a3:
+                st.button("📝 Đăng Ký Tài Khoản", key="btn_about_register", use_container_width=True,
+                          on_click=_open_auth, args=("register",))
+            st.caption("Chưa có tài khoản? Đăng ký và chờ quản lý cấp quyền.")
         with _h2:
-            st.markdown("<div class='sc-about-video-title'><h3>🎬 Từ xưởng đến biển</h3>"
+            st.markdown("<div class='sc-about-video-title' style='text-align:left'><h3 style='text-align:left'>Từ xưởng đến biển</h3>"
                         "<p>Xem một con tàu được đóng từ những khối thép đầu tiên đến khi hạ thủy.</p></div>",
                         unsafe_allow_html=True)
             with st.container(key="sc_about_video"):
@@ -12364,22 +12452,6 @@ if not st.session_state["logged_in"]:
             if str(_about_video).startswith("http") and ("youtube.com" in _about_video or "youtu.be" in _about_video):
                 st.caption("Không xem được video? " + f"[▶ Mở trên YouTube]({_about_video})")
 
-        st.markdown("""
-<div class='sc-about-grid'>
-  <div class='sc-about-card'><h3>📋 Quản lý công việc</h3><p>Tạo công việc theo Block, Deck, Frame và theo dõi tiến độ từng phần trăm.</p></div>
-  <div class='sc-about-card'><h3>👥 Team & phân quyền</h3><p>Admin, WOS Manager, Foreman, Team Leader và Worker — mỗi người thấy đúng phần việc của mình.</p></div>
-  <div class='sc-about-card'><h3>🌐 15 ngôn ngữ & giọng nói</h3><p>Tiếng Việt, English, 中文, 日本語, 한국어, ไทย, Indonesia, Español, Français, Deutsch, Русский… — và nói thay vì gõ trên điện thoại.</p></div>
-</div>
-""", unsafe_allow_html=True)
-
-        _a1, _a2, _a3, _a4 = st.columns([1, 1.2, 1.2, 1])
-        with _a2:
-            st.button("🔑 Đăng Nhập", key="btn_about_login", type="primary", use_container_width=True,
-                      on_click=_open_auth, args=("login",))
-        with _a3:
-            st.button("📝 Đăng Ký Tài Khoản", key="btn_about_register", use_container_width=True,
-                      on_click=_open_auth, args=("register",))
-        st.caption("Chưa có tài khoản? Đăng ký và chờ quản lý cấp quyền.")
         st.stop()
 
     if st.session_state.get("_kicked"):
@@ -12607,11 +12679,11 @@ else:
     if is_admin:
         _acct_pop.button("🔑 Đổi Mật Khẩu", key="btn_admin_change_pw", use_container_width=True,
                          on_click=_go_to_page, args=("🔑 Đổi Mật Khẩu",))
-    @st.dialog(tr("📜 Nhật ký cập nhật"), width="large")
+    @st.dialog(_ui_text("📜 Nhật ký cập nhật"), width="large")
     def _changelog_dialog():
         render_changelog(CHANGELOG)
 
-    @st.dialog(tr("🎉 Emerald Ship vừa được cập nhật!"), width="large")
+    @st.dialog(_ui_text("🎉 Emerald Ship vừa được cập nhật!"), width="large")
     def _update_notice_dialog(new_entries):
         st.markdown(f"**{tr('Có gì mới:')}**")
         render_changelog(new_entries)
@@ -12718,7 +12790,7 @@ else:
         if df.empty:
             st.info("Chưa có công việc nào để hiển thị.")
         else:
-            st.dataframe(df.drop(columns=['_id', '_leader_id', '_worker_id']), use_container_width=True, height=400)
+            st.dataframe(df.drop(columns=['_id', '_leader_id', '_worker_id']), use_container_width=True, height=400, hide_index=True)
             
             st.markdown("---")
             st.markdown("### ⚡ Cập Nhật Tiến Độ Công Việc Nhanh")
@@ -13141,7 +13213,7 @@ else:
                     st.info("Team chưa có Worker nào.")
                 else:
                     st.dataframe(team_df.rename(columns={'username': 'Username', 'fullname': 'Họ và Tên'}).drop(columns=['id']),
-                                 use_container_width=True)
+                                 use_container_width=True, hide_index=True)
 
         else:
             # WORKER
@@ -13161,7 +13233,7 @@ else:
                 mates = pd.read_sql_query(
                     "SELECT username, fullname FROM users WHERE is_deleted = 0 AND role = 'Worker' AND leader_id = ? ORDER BY fullname",
                     conn, params=(leader_id,))
-                st.dataframe(mates.rename(columns={'username': 'Username', 'fullname': 'Họ và Tên'}), use_container_width=True)
+                st.dataframe(mates.rename(columns={'username': 'Username', 'fullname': 'Họ và Tên'}), use_container_width=True, hide_index=True)
 
                 st.markdown("---")
                 st.markdown("#### 🚪 Rời Team")
@@ -13259,7 +13331,7 @@ else:
         show_df = show_df.rename(columns={'username': 'Username', 'fullname': 'Họ và Tên',
                                           'role': 'Vai Trò (Role)', 'workshop': 'Workshop',
                                           'leader_name': 'Team của'})
-        st.dataframe(show_df.drop(columns=['id', 'leader_id', 'team_name']), use_container_width=True)
+        st.dataframe(show_df.drop(columns=['id', 'leader_id', 'team_name']), use_container_width=True, hide_index=True)
 
         # 🏭 QUẢN LÝ WORKSHOP ngay tại trang phân quyền (thêm workshop mới rồi chọn luôn cho tài khoản)
         ws_stats = pd.read_sql_query("""
@@ -13423,7 +13495,7 @@ else:
             if deleted_tasks.empty:
                 st.info("Thùng rác công việc đang trống.")
             else:
-                st.dataframe(deleted_tasks, use_container_width=True)
+                st.dataframe(deleted_tasks, use_container_width=True, hide_index=True)
                 task_del_options = [f"{row['id']} | {row['task_id']} - {row['task_name']}" for _, row in deleted_tasks.iterrows()]
                 restore_task_target = st.selectbox("Chọn công việc để xử lý:", task_del_options, key="sb_res_task")
                 res_task_id = int(restore_task_target.split(" | ")[0])
@@ -13447,7 +13519,7 @@ else:
             if deleted_users.empty:
                 st.info("Thùng rác tài khoản đang trống.")
             else:
-                st.dataframe(deleted_users, use_container_width=True)
+                st.dataframe(deleted_users, use_container_width=True, hide_index=True)
                 user_res_options = [f"{row['id']} | @{row['username']} - {row['fullname']} ({row['role']})" for _, row in deleted_users.iterrows()]
                 restore_user_target = st.selectbox("Chọn tài khoản để xử lý:", user_res_options, key="sb_res_user")
                 res_user_id = int(restore_user_target.split(" | ")[0])
@@ -13530,7 +13602,7 @@ else:
                     ).reset_index()
                     ws_stats['Tiến_Độ_TB'] = ws_stats['Tiến_Độ_TB'].round(1)
                     ws_stats.columns = ['WS Cost Code', 'Tổng Công Việc', 'Tiến Độ Trung Bình (%)']
-                    st.dataframe(ws_stats, use_container_width=True)
+                    st.dataframe(ws_stats, use_container_width=True, hide_index=True)
 
                 st.markdown("---")
                 st.markdown("### 📥 Tải Báo Cáo Dữ Liệu")
