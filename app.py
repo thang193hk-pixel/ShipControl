@@ -8426,6 +8426,16 @@ def _apply_icon(name, raw, args, kwargs):
 
 
 _DG._sc_live_icon = _apply_icon
+
+if not getattr(st, "_sc_toast_wrapped", False):          # st.toast cũng đi qua bộ lọc chữ (dịch, bỏ emoji)
+    _st_toast_orig = st.toast
+
+    def _sc_toast(body, *a, **k):
+        f = getattr(_DG, "_sc_live_tr", None)
+        return _st_toast_orig(f(body) if (f is not None and isinstance(body, str)) else body, *a, **k)
+
+    st.toast = _sc_toast
+    st._sc_toast_wrapped = True
 _DG._sc_live_icon_name = _icon_name
 
 # Bộ dịch MỚI NHẤT cho lần chạy này (các hàm bọc luôn gọi qua đây)
@@ -9693,8 +9703,15 @@ LEADER_ROLES = ["Team Leader", "Foreman"]
 #    Mỗi lần cập nhật app: tăng APP_VERSION và thêm 1 mục MỚI LÊN ĐẦU danh sách CHANGELOG.
 #    Ai mở app (máy tính, điện thoại, icon đã cài) sẽ thấy thông báo "vừa cập nhật" 1 lần.
 # ==========================================
-APP_VERSION = "3.2"
+APP_VERSION = "3.3"
 CHANGELOG = [
+    {"v": "3.3", "date": "23/12/2026",
+     "vi": ["Mượt hơn: đổi trang hiện ra nhẹ nhàng, nút có phản hồi khi bấm, màu chuyển êm",
+            "Trang không còn bị giật sang ngang khi nội dung dài ra hoặc ngắn lại",
+            "Ô nhập đang gõ được viền xanh rõ ràng; thông báo nhỏ (toast) không còn emoji"],
+     "en": ["Smoother: pages fade in gently, buttons respond when pressed, colours change softly",
+            "The page no longer jumps sideways when content gets longer or shorter",
+            "The field you're typing in gets a clear green outline; small pop-up messages have no emoji"]},
     {"v": "3.2", "date": "21/12/2026",
      "vi": ["Chữ trên menu, nút và tiêu đề viết thường như câu bình thường (không Viết Hoa Từng Chữ)",
             "Tiêu đề trang chỉ còn chữ; bỏ biểu tượng cảm xúc lẫn trong câu",
@@ -12148,8 +12165,10 @@ html body [data-testid="stCaptionContainer"], html body .stCaption, html body sm
 html body div.stButton > button::after, html body div.stDownloadButton > button::after,
 html body div[data-testid="stFormSubmitButton"] > button::after,
 html body div.stButton > button::before { display: none !important; animation: none !important; }
-html body div[class*="st-key-pgR_"], html body div[class*="st-key-pgL_"],
 html body div[data-testid="stAlert"] { animation: none !important; }
+/* Đổi trang: trang mới hiện ra nhẹ (mờ → rõ), không lướt ngang */
+html body div[class*="st-key-pgR_"], html body div[class*="st-key-pgL_"] {
+    animation: scSoftIn 0.18s ease-out both !important; }
 
 /* Tiêu đề trang: chữ đậm vừa, không gạch màu */
 html body .big-table-title { font-size: 1.5rem !important; font-weight: 700 !important; color: __ink !important;
@@ -12236,6 +12255,42 @@ html body .stApp div.stButton > button[kind], html body .stApp div.stButton > bu
 html body .stApp div[data-testid] > button, html body .stApp div[data-testid] > button:hover,
 html body .stApp div[data-testid="stLinkButton"] a, html body .stApp div[data-testid="stLinkButton"] a:hover {
     box-shadow: none !important; transform: none !important; }
+
+/* ===== Mượt: phản hồi khi bấm, chuyển màu êm, không nhảy bố cục ===== */
+html { scrollbar-gutter: stable; }
+html body .stApp button:active:not(:disabled), html body .stApp div[data-testid] > button:active:not(:disabled),
+html body .stApp div.stButton > button[kind]:active:not(:disabled) {
+    transform: scale(0.985) !important; transition: transform 0.06s ease-out !important; }
+html body .stApp button, html body .stApp div.stButton > button[kind], html body .stApp div[data-testid] > button {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.18s ease,
+                transform 0.12s ease !important; }
+html body div.st-key-sc_nav.st-key-sc_nav div.stButton > button { transition: box-shadow 0.2s ease, background-color 0.15s ease !important; }
+html body div.st-key-sc_nav.st-key-sc_nav div.stButton > button:hover:not([kind="primary"]) {
+    box-shadow: inset 0 -3px 0 rgba(255,255,255,0.22) !important; background: rgba(255,255,255,0.05) !important; }
+html body div.st-key-sc_nav.st-key-sc_nav div.stButton > button[kind="primary"]:hover,
+html body div.st-key-sc_nav.st-key-sc_nav div.stButton > button[kind="primary"]:active {
+    background: transparent !important; box-shadow: inset 0 -3px 0 __primer !important; }
+html body div[data-testid="stTextInputRootElement"], html body div[data-testid="stTextAreaRootElement"],
+html body div[data-testid="stNumberInputContainer"], html body div[data-testid="stDateInputField"],
+html body div[data-testid="stSelectbox"] div:has(> input) { transition: border-color 0.15s ease, box-shadow 0.15s ease !important; }
+html body div[data-testid="stTextInputRootElement"]:focus-within, html body div[data-testid="stTextAreaRootElement"]:focus-within,
+html body div[data-testid="stNumberInputContainer"]:focus-within, html body div[data-testid="stDateInputField"]:focus-within {
+    border-color: __hull !important; box-shadow: 0 0 0 3px rgba(14,77,58,0.14) !important; }
+html body .stApp button:focus-visible, html body .stApp a:focus-visible {
+    outline: 2px solid __primer !important; outline-offset: 2px !important; }
+html body [data-testid="stImage"] img { border-radius: 6px; }
+html body [data-testid="stToast"] { border: 1px solid __rule !important; box-shadow: 0 6px 20px rgba(0,0,0,0.12) !important;
+    border-radius: 8px !important; }
+html body div[role="dialog"] { border-radius: 10px !important; }
+html body ::-webkit-scrollbar { width: 10px; height: 10px; }
+html body ::-webkit-scrollbar-thumb { background: rgba(127,127,127,0.35); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+html body ::-webkit-scrollbar-thumb:hover { background: rgba(127,127,127,0.55); background-clip: padding-box; }
+html body ::-webkit-scrollbar-track { background: transparent; }
+@keyframes scSoftIn { from { opacity: 0; transform: translate3d(0, 4px, 0); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+    html body div[class*="st-key-pgR_"], html body div[class*="st-key-pgL_"] { animation: none !important; }
+    html body .stApp button:active:not(:disabled) { transform: none !important; }
+}
 html body .stApp div[data-testid="stLinkButton"] a[kind="primary"] { background: __hull !important; border-radius: 6px !important; }
 html body .sc-ico { font-family: "Material Symbols Rounded" !important; font-weight: 400 !important; font-style: normal;
     font-size: 1.15em; line-height: 1; vertical-align: -0.18em; margin-right: 0.4em; color: __icon;
